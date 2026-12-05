@@ -4,7 +4,7 @@ import { decodeFindingsReport, MAX_FINDINGS_REPORT_BYTES, type FindingsReport } 
 import type { RuleFinding, RuleValue } from './rules.js'
 
 const PAGE_SIZE = 25
-const PRODUCER_LABEL = { societyer: 'Societyer', pgmaps: 'PGMaps', 'contract-review': 'Contract review' }
+const PRODUCER_LABEL = { societyer: 'Societyer', pgmaps: 'PGMaps', 'contract-review': 'Contract review', 'site-evidence-review': 'Site evidence review' }
 const STATUS_LABEL: Record<RuleFinding['status'], string> = {
   reference: 'Reference', condition_triggered: 'Condition triggered', condition_not_triggered: 'Condition not triggered',
   review_required: 'Review required', missing_evidence: 'Missing evidence', outside_scope: 'Outside scope',

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Ch
 
 import { CONTRACT_JURISDICTIONS, safePublisherUrl, type ContractJurisdiction } from './citations.js'
 import { ClausePlaybook } from './clause-playbook-react.js'
+import { downloadFile } from './download.js'
 import { FindingsReportReader } from './findings-react.js'
 import { encodeFindingsReport, FINDINGS_REPORT_FORMAT } from './findings-report.js'
 import { clauseFinding, STARTER_CLAUSE_RULES, type ClauseRule } from './documents/playbook.js'
@@ -70,20 +71,6 @@ function annotationGroup(annotation: ReviewAnnotation): string {
 
 function messageFrom(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function downloadFile(blob: Blob, name: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  document.body.append(link)
-  try {
-    link.click()
-  } finally {
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
 }
 
 function fileStem(name: string): string {

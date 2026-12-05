@@ -22,6 +22,15 @@
       "types": "./dist/predicates.d.ts",
       "import": "./dist/predicates.js"
     },
+    "./site-evidence": {
+      "types": "./dist/site-evidence.d.ts",
+      "import": "./dist/site-evidence.js"
+    },
+    "./site-evidence-react": {
+      "types": "./dist/site-evidence-react.d.ts",
+      "import": "./dist/site-evidence-react.js"
+    },
+    "./site-evidence.css": "./dist/site-evidence.css",
     "./documents": {
       "types": "./dist/documents.d.ts",
       "import": "./dist/documents.js"
@@ -37,6 +46,7 @@
     "build": "tsc -p tsconfig.build.json && node scripts/copy-css.mjs",
     "test": "vitest run",
     "test:browser": "node tests/contract-hosts.mjs",
+    "test:site-evidence:browser": "node tests/site-evidence-hosts.mjs",
     "check": "tsc --noEmit && npm test && npm run build"
   },
   "peerDependencies": {

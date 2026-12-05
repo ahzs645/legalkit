@@ -13,14 +13,14 @@ export interface FindingsReportEntry {
 
 export interface FindingsReport {
   format: typeof FINDINGS_REPORT_FORMAT
-  producer: 'societyer' | 'pgmaps' | 'contract-review'
+  producer: 'societyer' | 'pgmaps' | 'contract-review' | 'site-evidence-review'
   title: string
   entries: readonly FindingsReportEntry[]
   issues?: readonly { subject: string; message: string }[]
 }
 
 const statuses = ['reference', 'condition_triggered', 'condition_not_triggered', 'review_required', 'missing_evidence', 'outside_scope', 'outside_source_window']
-const producers = ['societyer', 'pgmaps', 'contract-review']
+const producers = ['societyer', 'pgmaps', 'contract-review', 'site-evidence-review']
 const phases = ['scope', 'condition', 'exception']
 const nonempty = (value: unknown): value is string => typeof value === 'string' && !!value.trim()
 const optionalText = (value: unknown) => value === undefined || typeof value === 'string'

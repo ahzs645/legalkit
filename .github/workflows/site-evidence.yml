@@ -1,0 +1,100 @@
+name: Cross-app site evidence pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      pgmaps_ref:
+        description: PGMaps branch, tag, or commit using this LegalKit revision
+        required: true
+        type: string
+      societyer_ref:
+        description: Societyer branch, tag, or commit using this LegalKit revision
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: legalkit
+      - uses: actions/checkout@v4
+        with:
+          repository: ahzs645/PGMaps
+          ref: ${{ inputs.pgmaps_ref }}
+          path: pgmaps
+          submodules: recursive
+          token: ${{ secrets.LEGALKIT_CHECKOUT_TOKEN || github.token }}
+      - uses: actions/checkout@v4
+        with:
+          repository: ahzs645/societyer
+          ref: ${{ inputs.societyer_ref }}
+          path: societyer
+          submodules: recursive
+          token: ${{ secrets.LEGALKIT_CHECKOUT_TOKEN || github.token }}
+      - name: Verify that both apps resolved this LegalKit revision
+        run: |
+          revision=$(git -C legalkit rev-parse HEAD)
+          for host in pgmaps societyer; do
+            actual=$(git -C "$host/vendor/legalkit" rev-parse HEAD)
+            if [ "$actual" != "$revision" ]; then
+              echo "$host pins $actual, expected $revision" >&2
+              exit 1
+            fi
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: pgmaps/.nvmrc
+          cache: npm
+          cache-dependency-path: pgmaps/package-lock.json
+      - name: Build PGMaps
+        working-directory: pgmaps
+        run: |
+          npm ci --ignore-scripts
+          npm run ci:prepare
+          npm exec -- vite build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            legalkit/package-lock.json
+            societyer/package-lock.json
+      - name: Prepare Societyer
+        working-directory: societyer
+        run: npm ci
+      - name: Prepare browser tests
+        working-directory: legalkit
+        run: |
+          npm ci
+          npm run check
+          npm exec -- playwright install --with-deps chromium
+      - name: Exercise the GIS and board review on both apps
+        env:
+          LEGALKIT_PGMAPS_URL: http://127.0.0.1:4181
+          LEGALKIT_SOCIETYER_URL: http://127.0.0.1:4321
+        run: |
+          (cd pgmaps && exec npm exec -- vite preview --host 127.0.0.1 --port 4181 --strictPort) >pgmaps.log 2>&1 &
+          pgmaps_pid=$!
+          (cd societyer && VITE_RUNTIME_MODE=local-indexeddb exec npm exec -- vite --host 127.0.0.1 --port 4321 --strictPort) >societyer.log 2>&1 &
+          societyer_pid=$!
+          trap 'kill "$pgmaps_pid" "$societyer_pid" 2>/dev/null || true' EXIT
+          for url in "$LEGALKIT_PGMAPS_URL" "$LEGALKIT_SOCIETYER_URL"; do
+            for attempt in $(seq 1 60); do
+              if curl -fsS --max-time 3 "$url/" > /dev/null; then break; fi
+              if [ "$attempt" -eq 60 ]; then exit 1; fi
+              sleep 2
+            done
+          done
+          npm --prefix legalkit run test:site-evidence:browser
+      - name: Show server logs on failure
+        if: failure()
+        run: |
+          for log in pgmaps.log societyer.log; do
+            if [ -f "$log" ]; then tail -60 "$log"; fi
+          done
