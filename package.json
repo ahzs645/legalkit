@@ -1,0 +1,60 @@
+{
+  "name": "@ahzs645/legalkit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Source-backed citations, rule findings, and local contract review for Societyer and PGMaps",
+  "type": "module",
+  "files": ["dist", "scripts/stage-docxodus.mjs", "README.md", "LICENSE"],
+  "exports": {
+    "./citations": {
+      "types": "./dist/citations.d.ts",
+      "import": "./dist/citations.js"
+    },
+    "./citation-react": {
+      "types": "./dist/citation-react.d.ts",
+      "import": "./dist/citation-react.js"
+    },
+    "./rules": {
+      "types": "./dist/rules.d.ts",
+      "import": "./dist/rules.js"
+    },
+    "./predicates": {
+      "types": "./dist/predicates.d.ts",
+      "import": "./dist/predicates.js"
+    },
+    "./documents": {
+      "types": "./dist/documents.d.ts",
+      "import": "./dist/documents.js"
+    },
+    "./contract-react": {
+      "types": "./dist/contract-react.d.ts",
+      "import": "./dist/contract-react.js"
+    },
+    "./contract.css": "./dist/contract.css"
+  },
+  "sideEffects": ["**/*.css"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-css.mjs",
+    "test": "vitest run",
+    "test:browser": "node tests/contract-hosts.mjs",
+    "check": "tsc --noEmit && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "react": "^18.3.0 || ^19.0.0"
+  },
+  "dependencies": {
+    "diff": "9.0.0",
+    "docxodus": "17.1.0",
+    "fflate": "0.8.3",
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^18.3.0",
+    "playwright": "^1.61.0",
+    "react": "^18.3.1",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "license": "MIT"
+}
