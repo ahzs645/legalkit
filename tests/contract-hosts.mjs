@@ -26,6 +26,7 @@ function contract(noticePeriod, inserted = false) {
         <w:p><w:r><w:t>4.2 The Government may give ${noticePeriod} days written notice under FAR 52.249-2.</w:t></w:r></w:p>
         <w:p><w:r><w:t>The Contractor shall indemnify the Government.</w:t></w:r></w:p>
         <w:p><w:r><w:t>See Societies Act, s. 71 and Australian Criminal Code, s. 471.12.</w:t></w:r></w:p>
+        <w:p><w:r><w:t>See Fisheries Act (New Zealand), s. 13.</w:t></w:r></w:p>
         <w:sectPr/>
       </w:body>
     </w:document>`
@@ -59,6 +60,8 @@ try {
       await page.getByLabel('Document jurisdiction').selectOption('CA-BC')
       await page.locator('.lkcr-document a[href$="15018_01#section71"]').waitFor()
       await page.getByRole('button', { name: /Australian Criminal Code, s\. 471\.12/ }).click()
+      await page.getByText('Source link unavailable', { exact: true }).waitFor()
+      await page.getByRole('button', { name: /Fisheries Act \(New Zealand\), s\. 13/ }).click()
       await page.getByText('Source link unavailable', { exact: true }).waitFor()
       await page.getByRole('button', { name: /Termination: Termination for convenience/i }).first().click()
       const playbook = page.getByRole('region', { name: 'Clause playbook' })

@@ -262,9 +262,13 @@ const instrumentPatterns = instruments.map((instrument) => ({
   pattern: instrumentPattern(instrument),
 }));
 
-const federalQualifier = /\b(?:Canadian|Canada(?:['’]s)?|Federal Canadian)\s*$/i;
-const provincialQualifier = /\b(?:British Columbia|B\.?C\.?)\s*$/i;
-const foreignQualifier = /\b(?:Australia(?:n)?|New Zealand|United States|U\.?S\.?|America(?:n)?|United Kingdom|U\.?K\.?|British|England|English|Scotland|Scottish|Ireland|Irish|India(?:n)?|South Africa(?:n)?|Singapore(?:an)?|Hong Kong|European Union|Alberta|Ontario|Manitoba|Saskatchewan|Quebec|Québec|New Brunswick|Nova Scotia|Newfoundland(?: and Labrador)?|Prince Edward Island|Yukon|Nunavut|Northwest Territories)(?:['’]s)?\s*$/i;
+const federalName = String.raw`(?:Canadian|Canada(?:['’]s)?|Federal Canadian)`;
+const provincialName = String.raw`(?:British Columbia|B\.?C\.?)`;
+const foreignName = String.raw`(?:Australia(?:n)?|AUS|Cth|New Zealand|N\.?Z\.?|United States|U\.?S\.?A?\.?|America(?:n)?|United Kingdom|U\.?K\.?|British|England|English|Scotland|Scottish|Ireland|Irish|India(?:n)?|South Africa(?:n)?|Singapore(?:an)?|Hong Kong|European Union|Alberta|Ontario|Manitoba|Saskatchewan|Quebec|Québec|New Brunswick|Nova Scotia|Newfoundland(?: and Labrador)?|Prince Edward Island|Yukon|Nunavut|Northwest Territories)`;
+const federalQualifier = new RegExp(String.raw`\b${federalName}\s*$`, "i");
+const provincialQualifier = new RegExp(String.raw`\b${provincialName}\s*$`, "i");
+const foreignQualifier = new RegExp(String.raw`\b${foreignName}(?:['’]s)?\s*$`, "i");
+const parentheticalQualifier = new RegExp(String.raw`^\s*\(\s*(?:(?<provincial>${provincialName})|(?<federal>${federalName})|(?<foreign>${foreignName}))\s*\)(?:\s*,?\s*(?<provision>${provision}))?`, "i");
 const alternativeForm = new RegExp(String.raw`^(?:\s+\d{4}(?!\d)|[,]?\s+(?:[A-Z]\.?){1,8}\s+\d{4},?\s+c\.?\s*[\w.-]+)(?:\s*,?\s*(?<provision>${provision}))?`, "i");
 
 function catalogReference(
@@ -282,14 +286,17 @@ function catalogReference(
   const canadian = federalQualifier.exec(preceding);
   const provincial = provincialQualifier.exec(preceding);
   const qualifier = foreign ?? canadian ?? provincial;
-  const explicit = groups?.bc || provincial ? "CA-BC" : canadian ? "CA" : undefined;
-  const competingForm = alternativeForm.exec(following);
-  const sectionRef = groups?.before ?? groups?.after ?? competingForm?.groups?.provision;
+  const trailing = parentheticalQualifier.exec(following);
+  const explicit = groups?.bc || provincial || trailing?.groups?.provincial ? "CA-BC"
+    : canadian || trailing?.groups?.federal ? "CA" : undefined;
+  const competingForm = trailing ? null : alternativeForm.exec(following);
+  const sectionRef = groups?.before ?? groups?.after ?? trailing?.groups?.provision ?? competingForm?.groups?.provision;
   const context = explicit ?? jurisdiction;
   const matchStart = start - (qualifier?.[0].length ?? 0);
-  const matchEnd = end + (competingForm?.[0].length ?? 0);
+  const matchEnd = end + (trailing?.[0].length ?? competingForm?.[0].length ?? 0);
   const fullCitation = text.slice(matchStart, matchEnd);
-  const incompatible = foreign || explicit && explicit !== source.jurisdiction;
+  const conflictingCanadianQualifiers = (groups?.bc || provincial || trailing?.groups?.provincial) && (canadian || trailing?.groups?.federal);
+  const incompatible = foreign || trailing?.groups?.foreign || conflictingCanadianQualifiers || explicit && explicit !== source.jurisdiction;
   const contextualMatch = source.jurisdiction === "CA" ? context === "CA" || context === "CA-BC" : context === "CA-BC";
   const unresolved = incompatible || (!groups?.official && (competingForm ||
     !explicit && (context === "US" || context === "other") ||

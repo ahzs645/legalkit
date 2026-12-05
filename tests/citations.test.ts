@@ -153,6 +153,9 @@ describe("citation detection", () => {
     expect(detectCitations("Canadian Fisheries Act, s. 35", { jurisdiction: "US" })[0]?.reference.publisherUrl)
       .toContain("laws-lois.justice.gc.ca");
     expect(detectCitations("Fisheries Act, s. 35")[0]?.reference.publisherUrl).toBeUndefined();
+    expect(detectCitations("Criminal Code (Australia), s. 471.12", { jurisdiction: "CA-BC" })[0]?.reference)
+      .toMatchObject({ sourceId: "unresolved.ca.criminal-code", provision: "s. 471.12" });
+    expect(detectCitations("Societies Act (BC), s. 71")[0]?.reference.publisherUrl).toBe(`${societyAct}#section71`);
   });
 
   it("recognizes Canadian federal citations and leaves court links unresolved", () => {
