@@ -194,11 +194,13 @@ try {
     await page.goto(pgmaps)
     const obligationPanel = await openFindings(page, obligations, societyerReport.title)
     await obligationPanel.getByText('Calendar-year AGM deadline · Reference', { exact: true }).click()
-    await obligationPanel.getByText('Nominal date', { exact: true }).waitFor()
+    const openedObligation = obligationPanel.locator('.lkcr-finding-entry[open]')
+    await openedObligation.getByText('Nominal date', { exact: true }).waitFor()
+    await openedObligation.getByText(agm.details.find(({ label }) => label === 'Nominal date').value, { exact: true }).waitFor()
 
     const forestryUrl = new URL(pgmaps)
     forestryUrl.pathname = forestryUrl.pathname.replace(/\/dev\/contract-review\/?$/, '/dev/forestry/legal-review')
-    forestryUrl.search = '?scenario=dry-creek'
+    forestryUrl.search = '?scenario=omineca-block'
     await page.goto(forestryUrl.href)
     await page.getByTestId('legal-review-case').waitFor()
     await page.getByRole('button', { name: 'Save & export' }).click()
@@ -218,7 +220,7 @@ try {
       }
     }
     await forestryPanel.getByText(`${raised.finding.title} · Review required`, { exact: true }).first().click()
-    await forestryPanel.getByRole('list', { name: 'Evidence' }).getByText(/63/).first().waitFor()
+    await forestryPanel.locator('.lkcr-finding-entry[open]').getByRole('list', { name: 'Evidence' }).getByText(/63/).first().waitFor()
 
     const workbench = new URL(pgmaps)
     workbench.pathname = workbench.pathname.replace(/\/dev\/contract-review\/?$/, '/dev/legal-rules')
