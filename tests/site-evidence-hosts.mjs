@@ -117,6 +117,7 @@ async function exportBoard(page, url, gis, fixture) {
     await labeled(page, 'I reviewed the motion and confirm it applies to this site and boundary revision').check()
     const artifact = await downloadJson(page, 'Download board evidence')
     assert.equal(artifact.json.format, producerFormat)
+    assert.equal(artifact.json.kind, 'board')
     assert.equal(artifact.json.status, status)
     assert.deepEqual(artifact.json.site, gis.json.site)
     assert.equal(artifact.json.source.access, 'restricted')
@@ -124,6 +125,8 @@ async function exportBoard(page, url, gis, fixture) {
     assert.ok(artifact.json.source.recordId.startsWith(`${fixture[status].minutesId}:`), 'The export must cite seeded minutes')
     assert.ok(artifact.json.source.recordVersion.startsWith(status === 'approved' ? 'adopted:1:' : 'draft:'))
     assert.equal(artifact.json.source.url, undefined)
+    if (status === 'approved') assert.match(artifact.json.decidedAt, /^\d{4}-\d{2}-\d{2}$/)
+    else assert.equal(artifact.json.decidedAt, undefined)
     assert.ok(!artifact.buffer.toString('utf8').includes(privateMotionBody), 'Restricted motion text must stay out of the export')
     board[status] = artifact
   }
@@ -136,6 +139,7 @@ async function exportGis(page, url) {
   const artifact = await downloadJson(page, 'Download GIS evidence')
   const evidence = artifact.json
   assert.equal(evidence.format, producerFormat)
+  assert.equal(evidence.kind, 'gis')
   assert.equal(evidence.status, 'measured')
   assert.equal(evidence.site.siteId, 'pgmaps:fish-culvert')
   assert.match(evidence.site.boundaryVersion, /^sha256:[a-f0-9]{64}$/)
@@ -160,7 +164,7 @@ async function openReview(page) {
   return review
 }
 
-async function evaluate(page, review, { gis, board, assessmentDate, expected, boundaryVersion, maxAge }) {
+async function evaluate(page, review, { gis, board, assessmentDate, expected, boundaryVersion, maxAge, reasons }) {
   await uploadJson(review, 'Board evidence', { ...board, name: `${board.json.status}-site-evidence.json` })
   await review.getByText(`${board.json.status}-site-evidence.json`, { exact: true }).waitFor({ timeout })
   await labeled(review, 'Site ID').fill(gis.json.site.siteId)
@@ -184,6 +188,7 @@ async function evaluate(page, review, { gis, board, assessmentDate, expected, bo
     const finding = entry?.finding
     assert.equal(finding?.status, status, id)
     assert.equal(finding.assessmentDate, assessmentDate)
+    if (reasons?.[id]) assert.match(finding.summary, reasons[id])
     assert.ok(finding.trace.length > 0, `${id} should include a decision trace`)
     const evidence = id === 'mapped-area' ? gis.json : board.json
     assert.ok(entry.details.some((detail) => detail.value.includes(evidence.source.recordId)), `${id} must retain the downloaded evidence reference`)
@@ -206,15 +211,18 @@ async function reviewScenarios(page, gis, board) {
       gis, board: board.approved, assessmentDate,
       maxAge: '0',
       expected: { ...bothTriggered, mappedArea: 'outside_source_window' },
+      reasons: { 'mapped-area': /older than .* age limit/i },
     }),
     boundary: await evaluate(page, review, {
       gis, board: board.approved, assessmentDate,
       boundaryVersion: `sha256:${'5'.repeat(64)}`,
       expected: { mappedArea: 'review_required', boardApproval: 'review_required' },
+      reasons: { 'mapped-area': /site boundary has changed/i, 'board-approval': /site boundary has changed/i },
     }),
     draft: await evaluate(page, review, {
       gis, board: board.draft, assessmentDate,
       expected: { ...bothTriggered, boardApproval: 'review_required' },
+      reasons: { 'board-approval': /marked draft/i },
     }),
   }
 }
@@ -230,7 +238,8 @@ try {
     const societyer = await context.newPage()
     const gis = await exportGis(pgmaps, pgmapsUrl)
     console.log('PGMaps exported the worked case GIS measurement.')
-    const fixture = await seedSocietyer(societyer, societyerUrl, '2026-10-04')
+    const meetingDate = new Date(Date.parse(gis.json.source.recordedAt) - 86_400_000).toISOString().slice(0, 10)
+    const fixture = await seedSocietyer(societyer, societyerUrl, meetingDate)
     const board = await exportBoard(societyer, societyerUrl, gis, fixture)
     console.log('Societyer exported approved and draft evidence from its seeded board minutes.')
     const pgmapsReports = await reviewScenarios(pgmaps, gis, board)
