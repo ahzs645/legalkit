@@ -123,7 +123,7 @@ describe("citation detection", () => {
 
   it("uses supplied jurisdiction for an ambiguous name and respects explicit jurisdiction", () => {
     const text = "See s. 71 of the Societies Act and section 5 of PIPA.";
-    expect(detectCitations(text)).toEqual([]);
+    expect(detectCitations(text).map(({ reference }) => reference.publisherUrl)).toEqual([undefined, undefined]);
     expect(
       detectCitations(text, { jurisdiction: "CA-BC" }).map(
         ({ reference }) => reference.provision,
@@ -132,8 +132,8 @@ describe("citation detection", () => {
     expect(
       detectCitations("See Alberta PIPA and Societies Act, RSA 2000, c S-14.", {
         jurisdiction: "CA-BC",
-      }),
-    ).toEqual([]);
+      }).map(({ reference }) => reference.publisherUrl),
+    ).toEqual([undefined, undefined]);
     expect(
       detectCitations("British Columbia Societies Act, s. 71", {
         jurisdiction: "CA-AB",
@@ -141,6 +141,18 @@ describe("citation detection", () => {
     ).toBe(`${societyAct}#section71`);
     const qualified = "B.C. Societies Act, SBC 2015, c 18, s. 71";
     expect(detectCitations(qualified)[0]?.text).toBe(qualified);
+  });
+
+  it("leaves explicit foreign references unresolved even in a BC document", () => {
+    const text = "Australian Criminal Code, s. 471.12 and New Zealand Fisheries Act 1996, s. 13.";
+    const matches = detectCitations(text, { jurisdiction: "CA-BC" });
+    expect(matches.map(({ text, reference }) => [text, reference.publisherUrl])).toEqual([
+      ["Australian Criminal Code, s. 471.12", undefined],
+      ["New Zealand Fisheries Act 1996, s. 13", undefined],
+    ]);
+    expect(detectCitations("Canadian Fisheries Act, s. 35", { jurisdiction: "US" })[0]?.reference.publisherUrl)
+      .toContain("laws-lois.justice.gc.ca");
+    expect(detectCitations("Fisheries Act, s. 35")[0]?.reference.publisherUrl).toBeUndefined();
   });
 
   it("recognizes Canadian federal citations and leaves court links unresolved", () => {

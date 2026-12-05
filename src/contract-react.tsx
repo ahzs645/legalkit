@@ -1,6 +1,12 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
-import { safePublisherUrl } from './citations.js'
+import { CONTRACT_JURISDICTIONS, safePublisherUrl, type ContractJurisdiction } from './citations.js'
+import { ClausePlaybook } from './clause-playbook-react.js'
+import { clauseFinding, STARTER_CLAUSE_RULES, type ClauseRule } from './documents/playbook.js'
+import {
+  acceptsProjectDocument, decodeReviewProject, MAX_PROJECT_BYTES,
+  type DocumentSide, type ProjectDocuments, type ReviewEntry, type ReviewProject, type ReviewRecords,
+} from './documents/project.js'
 import {
   compareContracts,
   createAnnotatedDocx,
@@ -14,14 +20,13 @@ import {
   type WordReviewComment,
 } from './documents.js'
 
-type DocumentSide = 'original' | 'amendment'
 type ReviewView = DocumentSide | 'compare'
 type WordExport = 'annotated' | 'redline'
-type LoadedDocument = { file: File; document: ReviewDocument } & (
+type LoadedDocument = { file: File; document: ReviewDocument }
+type DocumentScan = (
   | { result: ReturnType<typeof reviewContract>; reviewError?: never }
   | { result?: never; reviewError: string }
 )
-type ReviewEntry = { note: string; reviewed: boolean }
 type ReviewedParagraph = ReturnType<typeof reviewContract>['paragraphs'][number]
 type ParagraphSlice = { start: number; end: number; annotations: ReviewAnnotation[] }
 
@@ -83,6 +88,15 @@ function fileStem(name: string): string {
   return name.replace(/\.docx$/i, '')
 }
 
+function scanDocument(loaded: LoadedDocument | undefined, jurisdiction: ContractJurisdiction): DocumentScan | undefined {
+  if (!loaded) return undefined
+  try {
+    return { result: reviewContract(loaded.document, { jurisdiction }) }
+  } catch (error) {
+    return { reviewError: messageFrom(error) }
+  }
+}
+
 const TextParagraph = memo(function TextParagraph({ paragraph, active, onSelect }: {
   paragraph: ReviewedParagraph
   active: string | undefined
@@ -137,22 +151,40 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
   const [amendment, setAmendment] = useState<LoadedDocument>()
   const [view, setView] = useState<ReviewView>('original')
   const [selection, setSelection] = useState<{ documentId: string; annotationId: string }>()
-  const [records, setRecords] = useState<Record<string, Record<string, ReviewEntry>>>({})
+  const [records, setRecords] = useState<ReviewRecords>({})
+  const [jurisdiction, setJurisdiction] = useState<ContractJurisdiction>('auto')
+  const [rules, setRules] = useState<ClauseRule[]>(STARTER_CLAUSE_RULES)
+  const [expected, setExpected] = useState<ProjectDocuments>()
+  const [projectMessage, setProjectMessage] = useState('')
+  const [projectError, setProjectError] = useState('')
   const [loading, setLoading] = useState<Partial<Record<DocumentSide, boolean>>>({})
   const [errors, setErrors] = useState<Partial<Record<DocumentSide, string>>>({})
   const [wordExport, setWordExport] = useState<WordExport>()
   const [wordError, setWordError] = useState<{ kind: WordExport; documentId?: string; message: string }>()
-  const generation = useRef({ original: 0, amendment: 0, word: 0 })
+  const generation = useRef({ original: 0, amendment: 0, word: 0, project: 0 })
+  const dirty = useRef(false)
   const documentPanel = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => {
     generation.current.original++
     generation.current.amendment++
     generation.current.word++
+    generation.current.project++
+  }, [])
+
+  useEffect(() => {
+    function warnUnsaved(event: BeforeUnloadEvent) {
+      if (!dirty.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warnUnsaved)
+    return () => window.removeEventListener('beforeunload', warnUnsaved)
   }, [])
 
   const current = view === 'amendment' ? amendment : original
-  const result = current?.result
+  const scan = useMemo(() => scanDocument(current, jurisdiction), [current, jurisdiction])
+  const result = scan?.result
   const comparison = useMemo(() => view === 'compare' && original && amendment
     ? compareContracts(original.document, amendment.document)
     : undefined, [view, original, amendment])
@@ -163,6 +195,7 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
   const activeIndex = active ? annotations.indexOf(active) : -1
   const currentRecords = result ? records[result.documentId] : undefined
   const activeEntry = active ? currentRecords?.[active.id] ?? EMPTY_ENTRY : EMPTY_ENTRY
+  const activeRule = rules.find(({ categoryId }) => categoryId === active?.categoryId)
   const activeSource = safePublisherUrl(active?.url)
   const reviewedCount = Object.values(currentRecords ?? {}).filter(({ reviewed }) => reviewed).length
   const nativeComments = useMemo<WordReviewComment[]>(() => {
@@ -196,40 +229,42 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
       if (!/\.docx$/i.test(file.name)) throw new Error('Choose a .docx Word document.')
       const parsed = await parseDocx(file)
       if (generation.current[side] !== request) return
-      let loaded: LoadedDocument
-      try {
-        loaded = { file, document: parsed, result: reviewContract(parsed) }
-      } catch (error) {
-        loaded = { file, document: parsed, reviewError: messageFrom(error) }
+      const previous = side === 'original' ? original : amendment
+      const attachment = expected?.[side]
+      if (!acceptsProjectDocument(attachment, parsed)) {
+        throw new Error(`This file differs from the saved ${side}. Reattach ${attachment?.name}.`)
       }
+      if (previous?.document.id === parsed.id) return
+      const replacedIds = side === 'original' ? [original?.document.id, amendment?.document.id] : [amendment?.document.id]
+      if (previous && (amendment || dirty.current || replacedIds.some((id) => id && Object.keys(records[id] ?? {}).length)) &&
+          !window.confirm(`Replace the ${side}? This can remove notes and evidence for the affected files. Cancel to save a review project first.`)) {
+        return
+      }
+      const loaded = { file, document: parsed }
 
       generation.current.word++
       setWordExport(undefined)
       setWordError(undefined)
       if (side === 'original') {
-        generation.current.amendment++
-        setLoading((previous) => ({ ...previous, amendment: false }))
-        setErrors((previous) => ({ ...previous, amendment: undefined }))
+        if (previous) {
+          generation.current.amendment++
+          setLoading((previous) => ({ ...previous, amendment: false }))
+          setErrors((previous) => ({ ...previous, amendment: undefined }))
+          setAmendment(undefined)
+        }
         setOriginal(loaded)
-        setAmendment(undefined)
-        setRecords((previous) => {
-          const existing = previous[parsed.id]
-          return existing ? { [parsed.id]: existing } : {}
-        })
         setView('original')
       } else {
         setAmendment(loaded)
-        setRecords((previous) => {
-          const retained: typeof previous = {}
-          const baselineId = original?.document.id
-          const baseline = baselineId && previous[baselineId]
-          const existing = previous[parsed.id]
-          if (baselineId && baseline) retained[baselineId] = baseline
-          if (existing) retained[parsed.id] = existing
-          return retained
-        })
         setView('compare')
       }
+      if (previous) {
+        setRecords((notes) => Object.fromEntries(Object.entries(notes).filter(([id]) =>
+          !replacedIds.includes(id) || id === parsed.id || side === 'amendment' && id === original?.document.id,
+        )))
+        dirty.current = true
+      }
+      if (attachment && (side === 'amendment' || !expected?.amendment || amendment)) setExpected(undefined)
       setSelection(undefined)
     } catch (error) {
       if (generation.current[side] === request) setErrors((previous) => ({ ...previous, [side]: messageFrom(error) }))
@@ -257,6 +292,7 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
   function updateEntry(update: Partial<ReviewEntry>) {
     if (!result || !active) return
     const { documentId } = result
+    dirty.current = true
     setRecords((previous) => {
       const existing = previous[documentId]
       return {
@@ -266,15 +302,99 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
     })
   }
 
+  function saveRule(rule: ClauseRule) {
+    dirty.current = true
+    setRules((previous) => [...previous.filter(({ categoryId }) => categoryId !== rule.categoryId), rule])
+  }
+
+  function saveProject() {
+    const savedOriginal = original ? { id: original.document.id, name: original.file.name } : expected?.original
+    const savedAmendment = amendment ? { id: amendment.document.id, name: amendment.file.name } : expected?.amendment
+    if (!savedOriginal) return
+    const project: ReviewProject = {
+      format: 'legalkit-contract-project/v1',
+      documents: { original: savedOriginal, amendment: savedAmendment },
+      jurisdiction,
+      dictionaryVersion: DEFAULT_CONTRACT_DICTIONARY.version,
+      rules,
+      records,
+    }
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' })
+    if (blob.size > MAX_PROJECT_BYTES) {
+      setProjectError('This project is too large to reopen. Download the individual reviews to save your notes.')
+      return
+    }
+    downloadFile(blob, `${fileStem(savedOriginal.name)}-review-project.json`)
+    dirty.current = false
+    setProjectError('')
+    setProjectMessage('Review project downloaded. Keep it with the original Word files.')
+  }
+
+  function clearDocuments() {
+    generation.current.original++
+    generation.current.amendment++
+    generation.current.word++
+    setOriginal(undefined)
+    setAmendment(undefined)
+    setView('original')
+    setSelection(undefined)
+    setLoading({})
+    setErrors({})
+    setWordExport(undefined)
+    setWordError(undefined)
+  }
+
+  function startNewReview() {
+    if (dirty.current && !window.confirm('Start a new review? Cancel to save this review project first.')) return
+    generation.current.project++
+    clearDocuments()
+    setExpected(undefined)
+    setRecords({})
+    setProjectMessage('')
+    setProjectError('')
+    dirty.current = false
+  }
+
+  async function openProject(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    const request = ++generation.current.project
+    try {
+      if (file.size > MAX_PROJECT_BYTES) throw new Error('Choose a review project under 8 MiB.')
+      const project = decodeReviewProject(await file.text())
+      if (request !== generation.current.project) return
+      if (dirty.current && !window.confirm('Open a different review? Cancel to save this review project first.')) return
+      clearDocuments()
+      setExpected(project.documents)
+      setRecords(project.records)
+      setRules(project.rules)
+      setJurisdiction(project.jurisdiction)
+      dirty.current = false
+      setProjectError('')
+      setProjectMessage(project.dictionaryVersion === DEFAULT_CONTRACT_DICTIONARY.version
+        ? 'Review opened. Reattach the matching Word files to restore the notes.'
+        : 'Review opened with a different dictionary version. Reattach the Word files to see any notes whose anchors still match.')
+    } catch (error) {
+      if (request === generation.current.project) setProjectError(messageFrom(error))
+    }
+  }
+
   function exportReview() {
     if (!current || !result) return
     const review = {
       format: 'legalkit-contract-review/v1',
       fileName: current.file.name,
+      jurisdiction,
+      rules,
       ...result,
       paragraphs: result.paragraphs.flatMap(({ id, annotations: matches }) => matches.length ? [{
         id,
-        annotations: matches.map((match) => ({ ...match, ...(currentRecords?.[match.id] ?? EMPTY_ENTRY) })),
+        annotations: matches.map((match) => {
+          const entry = currentRecords?.[match.id] ?? EMPTY_ENTRY
+          const rule = rules.find(({ categoryId }) => categoryId === match.categoryId)
+          return { ...match, ...entry, ...(rule ? { finding: clauseFinding(rule, entry.answer) } : {}) }
+        }),
       }] : []),
     }
     downloadFile(new Blob([JSON.stringify(review, null, 2)], { type: 'application/json' }), `${fileStem(current.file.name)}-review.json`)
@@ -325,17 +445,48 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
         <p>Find clauses and citations, then compare Word amendments. Files stay in this browser.</p>
       </header>
 
+      <div className="lkcr-toolbar lkcr-project">
+        <div className="lkcr-exports">
+          <label className="lkcr-action lkcr-open-project">
+            Open review project
+            <input type="file" accept=".json,application/json" onChange={(event) => void openProject(event)} />
+          </label>
+          {(original || expected) && (
+            <>
+              <button className="lkcr-action" type="button" onClick={saveProject}>Save review project</button>
+              <button className="lkcr-action" type="button" onClick={startNewReview}>Start new review</button>
+            </>
+          )}
+        </div>
+        <label className="lkcr-jurisdiction">
+          Document jurisdiction
+          <select value={jurisdiction} onChange={(event) => {
+            const region = CONTRACT_JURISDICTIONS.find(({ id }) => id === event.target.value)
+            if (region && region.id !== jurisdiction) {
+              dirty.current = Boolean(original || expected) || dirty.current
+              setJurisdiction(region.id)
+            }
+          }}>
+            {CONTRACT_JURISDICTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {projectMessage && <p className="lkcr-total" role="status">{projectMessage}</p>}
+      {projectError && <p className="lkcr-error" role="alert">{projectError}</p>}
+
       <div className="lkcr-uploads">
         <div className="lkcr-upload">
           <label htmlFor={`${uid}-original`}>Original Word document</label>
           <input id={`${uid}-original`} type="file" accept={`.docx,${DOCX_MIME}`} onChange={(event) => void readFile('original', event)} />
           {(loading.original || original) && <p className="lkcr-file-name" role="status">{loading.original ? 'Reading original…' : original?.file.name}</p>}
+          {expected && !original && <p className="lkcr-file-name">Reattach {expected.original.name}</p>}
           {errors.original && <p className="lkcr-error" role="alert">{errors.original}</p>}
         </div>
         <div className="lkcr-upload">
           <label htmlFor={`${uid}-amendment`}>Amended Word document</label>
           <input id={`${uid}-amendment`} type="file" accept={`.docx,${DOCX_MIME}`} disabled={!original || loading.original} onChange={(event) => void readFile('amendment', event)} />
           {(loading.amendment || amendment) && <p className="lkcr-file-name" role="status">{loading.amendment ? 'Reading amendment…' : amendment?.file.name}</p>}
+          {expected?.amendment && !amendment && <p className="lkcr-file-name">Reattach {expected.amendment.name}</p>}
           {errors.amendment && <p className="lkcr-error" role="alert">{errors.amendment}</p>}
         </div>
       </div>
@@ -375,7 +526,7 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
           {view !== 'compare' && redlineWasmBasePath && nativeComments.length > MAX_WORD_REVIEW_COMMENTS && (
             <p className="lkcr-warning">Word export supports up to {MAX_WORD_REVIEW_COMMENTS} reviewed comments. Download the review to save all {nativeComments.length}.</p>
           )}
-          {current?.reviewError && view !== 'compare' && <p className="lkcr-error" role="alert">{current.reviewError}</p>}
+          {scan?.reviewError && view !== 'compare' && <p className="lkcr-error" role="alert">{scan.reviewError}</p>}
 
           {comparison ? (
             <section className="lkcr-compare" aria-labelledby={`${uid}-compare`}>
@@ -434,6 +585,14 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
                     {active.kind === 'citation' && (activeSource
                       ? <a href={activeSource} target="_blank" rel="noreferrer">Open published source</a>
                       : <p className="lkcr-total">Source link unavailable</p>)}
+                    {active.kind === 'match' && <ClausePlaybook
+                      key={active.categoryId}
+                      categoryId={active.categoryId}
+                      rule={activeRule}
+                      answer={activeEntry.answer}
+                      onSaveRule={saveRule}
+                      onAnswer={(answer) => updateEntry({ answer })}
+                    />}
                     <label htmlFor={`${uid}-note`}>Reviewer note</label>
                     <textarea id={`${uid}-note`} rows={3} maxLength={2000} value={activeEntry.note} onChange={(event) => updateEntry({ note: event.target.value })} />
                     <button className="lkcr-action" type="button" aria-pressed={activeEntry.reviewed} onClick={() => updateEntry({ reviewed: !activeEntry.reviewed })}>

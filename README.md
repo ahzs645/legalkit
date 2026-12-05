@@ -22,9 +22,13 @@ The hosts pin this repo at `vendor/legalkit`. Build the submodule before the hos
 
 Contract review processes DOCX files in memory. Review exports can include snippets and personal notes. To enable Word export, stage Docxodus from its locked dependency using `node vendor/legalkit/scripts/stage-docxodus.mjs public/legalkit/docxodus`. Pass the deployed URL for that directory as `redlineWasmBasePath` to `ContractReview`. The runtime is served on the host's own origin and fetched when the user requests a Word export. Docxodus compares the accepted text of each input when creating a redline.
 
-The contract review's extracted text and counts have their own rendering. Word-native comparison still reads the original DOCX bytes. Test the export with your document templates before using it in a production review process.
+Use **Save review project** to keep the notes, evidence, playbook rules, jurisdiction, and exact identities of both revisions in a local JSON file. To reopen it, choose **Open review project** and reattach the original Word files. LegalKit verifies their contents before restoring the review. The project file includes reviewer notes and excludes the DOCX bytes. Older per-document review JSON files can also be reopened.
 
-The versioned dictionary and citation detector run offline. Explicit FAR references and supported Canadian legislation can link to publisher pages. Recognized Canadian neutral case citations are shown as unresolved because the browser review has no connected case-law provider.
+The comparison aligns visible, unique clause numbers and unchanged text. Uncertain pairs appear as separate additions and removals. Word-native comparison still reads the original DOCX bytes. Test the export with your document templates before using it in a production review process.
+
+The versioned dictionary and citation detector run offline. Use **Document jurisdiction** to resolve supported shorthand. Explicit foreign qualifiers and ambiguous matches stay unresolved. Explicit FAR references and supported Canadian legislation can link to publisher pages. Recognized Canadian neutral case citations are shown as unresolved because the browser review has no connected case-law provider.
+
+Select a highlighted clause to open its playbook rule. Each category can have an editable instruction, evidence question, and source. Saving a change creates a new rule version. Earlier answers retain their original rule version and the current question asks for fresh evidence. Reports use the shared LegalKit finding format.
 
 ## Verify both apps
 

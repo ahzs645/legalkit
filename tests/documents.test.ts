@@ -138,14 +138,14 @@ describe("local DOCX review", () => {
   it("aligns unchanged paragraphs around additions and modifications", async () => {
     const original = await parseDocx(
       docx(
-        paragraph("Opening") + paragraph("Thirty days") + paragraph("Closing"),
+        paragraph("Opening") + paragraph("Payment is due in thirty days") + paragraph("Closing"),
       ),
     );
     const revised = await parseDocx(
       docx(
         paragraph("New preamble") +
           paragraph("Opening") +
-          paragraph("Sixty days") +
+          paragraph("Payment is due in sixty days") +
           paragraph("Closing"),
       ),
     );
@@ -155,11 +155,27 @@ describe("local DOCX review", () => {
       { kind: "added", after: { id: "p1", text: "New preamble" } },
       {
         kind: "modified",
-        before: { id: "p2", text: "Thirty days" },
-        after: { id: "p3", text: "Sixty days" },
+        before: { id: "p2", text: "Payment is due in thirty days" },
+        after: { id: "p3", text: "Payment is due in sixty days" },
       },
     ]);
     expect(compareContracts(revised, revised).changes).toEqual([]);
+  });
+
+  it("aligns changed numbered clauses after an insertion and leaves duplicate numbers unpaired", async () => {
+    const original = await parseDocx(docx(
+      paragraph("4.1 The fee is $200.") + paragraph("4.2 Payment in thirty days.")
+    ));
+    const amended = await parseDocx(docx(
+      paragraph("4.0 All prices are Canadian.") + paragraph("4.1 The fee is $250.") + paragraph("4.2 Payment in sixty days.")
+    ));
+    expect(compareContracts(original, amended).changes.map(({ kind, before, after }) => [kind, before?.text, after?.text])).toEqual([
+      ["added", undefined, "4.0 All prices are Canadian."],
+      ["modified", "4.1 The fee is $200.", "4.1 The fee is $250."],
+      ["modified", "4.2 Payment in thirty days.", "4.2 Payment in sixty days."],
+    ]);
+    const duplicate = await parseDocx(docx(paragraph("4.1 A replacement.") + paragraph("4.1 Another replacement.")));
+    expect(compareContracts(original, duplicate).changes.some(({ kind }) => kind === "modified")).toBe(false);
   });
 
   it("reports an incomplete comparison when the edit budget is exceeded", () => {

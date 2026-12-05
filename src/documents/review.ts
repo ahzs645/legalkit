@@ -241,7 +241,7 @@ export function reviewContract(
         jurisdiction: options.jurisdiction,
       })) {
         annotations.push({
-          ...anchorSpan(document.id, paragraph, reference.sourceId, start, end),
+          ...anchorSpan(document.id, paragraph, reference.sourceId.replace(/^unresolved\./, ""), start, end),
           kind: "citation",
           label:
             reference.label ?? reference.fullCitation ?? reference.instrument,

@@ -88,6 +88,31 @@
 
 .lkcr-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.55rem; }
 .lkcr-exports { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+.lkcr-project { align-items: end; }
+.lkcr-open-project { position: relative; cursor: pointer; }
+.lkcr-open-project input { position: absolute; inset: 0; inline-size: 100%; opacity: 0; cursor: pointer; }
+.lkcr-open-project:focus-within { outline: 2px solid var(--lkcr-accent); outline-offset: 2px; }
+.lkcr-jurisdiction { min-inline-size: 12rem; }
+.lkcr-jurisdiction select, .lkcr-playbook input, .lkcr-playbook select {
+  display: block;
+  inline-size: 100%;
+  box-sizing: border-box;
+  margin-block-start: 0.25rem;
+  border: 1px solid var(--lkcr-edge);
+  border-radius: 0.35rem;
+  padding: 0.45rem;
+  background: var(--lkcr-panel);
+  color: var(--lkcr-text);
+  font: inherit;
+}
+.lkcr-playbook { min-inline-size: 0; display: grid; gap: 0.45rem; border-block-start: 1px solid var(--lkcr-edge); padding-block-start: 0.65rem; }
+.lkcr-playbook h4, .lkcr-playbook p { margin: 0; }
+.lkcr-playbook form { display: grid; gap: 0.5rem; }
+.lkcr-playbook label { display: grid; gap: 0.2rem; }
+.lkcr-playbook select:focus-visible, .lkcr-jurisdiction select:focus-visible {
+  outline: 2px solid var(--lkcr-accent);
+  outline-offset: 2px;
+}
 .lkcr-views {
   display: flex;
   flex-wrap: wrap;

@@ -118,8 +118,17 @@ interface Instrument {
   url: string;
   names: string;
   officialCitation: string;
-  needsBcContext?: boolean;
+  needsContext?: boolean;
 }
+
+export const CONTRACT_JURISDICTIONS = [
+  { id: "auto", label: "Use explicit references" },
+  { id: "CA-BC", label: "British Columbia" },
+  { id: "CA", label: "Canada (federal)" },
+  { id: "US", label: "United States" },
+  { id: "other", label: "Other jurisdiction" },
+] as const;
+export type ContractJurisdiction = (typeof CONTRACT_JURISDICTIONS)[number]["id"];
 
 const bc = "https://www.bclaws.gov.bc.ca/civix/document/id/complete/statreg/";
 const federal = "https://laws-lois.justice.gc.ca/eng/acts/";
@@ -132,7 +141,7 @@ const instruments: readonly Instrument[] = [
     url: `${bc}15018_01`,
     names: "Societies Act",
     officialCitation: String.raw`S\.?B\.?C\.?\s+2015,?\s+c\.?\s*18`,
-    needsBcContext: true,
+    needsContext: true,
   },
   {
     id: "bc.local-government-act",
@@ -141,7 +150,7 @@ const instruments: readonly Instrument[] = [
     url: `${bc}r15001_00_multi`,
     names: "Local Government Act",
     officialCitation: String.raw`R\.?S\.?B\.?C\.?\s+2015,?\s+c\.?\s*1`,
-    needsBcContext: true,
+    needsContext: true,
   },
   {
     id: "bc.community-charter",
@@ -190,7 +199,7 @@ const instruments: readonly Instrument[] = [
     url: `${bc}00_03063_01`,
     names: "Personal Information Protection Act|PIPA",
     officialCitation: String.raw`S\.?B\.?C\.?\s+2003,?\s+c\.?\s*63`,
-    needsBcContext: true,
+    needsContext: true,
   },
   {
     id: "ca.criminal-code",
@@ -199,6 +208,7 @@ const instruments: readonly Instrument[] = [
     url: `${federal}C-46/FullText.html`,
     names: "Criminal Code",
     officialCitation: String.raw`R\.?S\.?C\.?\s+1985,?\s+c\.?\s*C-46`,
+    needsContext: true,
   },
   {
     id: "ca.fisheries-act",
@@ -207,6 +217,7 @@ const instruments: readonly Instrument[] = [
     url: `${federal}F-14/FullText.html`,
     names: "Fisheries Act",
     officialCitation: String.raw`R\.?S\.?C\.?\s+1985,?\s+c\.?\s*F-14`,
+    needsContext: true,
   },
   {
     id: "ca.pipeda",
@@ -251,44 +262,59 @@ const instrumentPatterns = instruments.map((instrument) => ({
   pattern: instrumentPattern(instrument),
 }));
 
+const federalQualifier = /\b(?:Canadian|Canada(?:['’]s)?|Federal Canadian)\s*$/i;
+const provincialQualifier = /\b(?:British Columbia|B\.?C\.?)\s*$/i;
+const foreignQualifier = /\b(?:Australia(?:n)?|New Zealand|United States|U\.?S\.?|America(?:n)?|United Kingdom|U\.?K\.?|British|England|English|Scotland|Scottish|Ireland|Irish|India(?:n)?|South Africa(?:n)?|Singapore(?:an)?|Hong Kong|European Union|Alberta|Ontario|Manitoba|Saskatchewan|Quebec|Québec|New Brunswick|Nova Scotia|Newfoundland(?: and Labrador)?|Prince Edward Island|Yukon|Nunavut|Northwest Territories)(?:['’]s)?\s*$/i;
+const alternativeForm = new RegExp(String.raw`^(?:\s+\d{4}(?!\d)|[,]?\s+(?:[A-Z]\.?){1,8}\s+\d{4},?\s+c\.?\s*[\w.-]+)(?:\s*,?\s*(?<provision>${provision}))?`, "i");
+
 function catalogReference(
   match: RegExpMatchArray,
   source: Instrument,
   jurisdiction: string | undefined,
   text: string,
-): CitationReference | undefined {
+): CitationMatch {
   const groups = match.groups;
-  const provision = groups?.before ?? groups?.after;
-  if (!groups?.official && !groups?.bc) {
-    // An explicit citation to another statute takes precedence over a name alias.
-    const following = text.slice((match.index ?? 0) + match[0].length);
-    const preceding = text.slice(
-      Math.max(0, (match.index ?? 0) - 40),
-      match.index,
-    );
-    if (/^,?\s+(?:[a-z]\.?){1,8}\s+\d{4},?\s+c\.?\s*\w/i.test(following))
-      return undefined;
-    if (
-      /\b(?:Alberta|Ontario|Manitoba|Saskatchewan|Quebec|New Brunswick|Nova Scotia|Canada)\s*$/i.test(
-        preceding,
-      )
-    )
-      return undefined;
-    if (source.needsBcContext && jurisdiction !== "CA-BC") return undefined;
+  const start = match.index ?? 0;
+  const end = start + match[0].length;
+  const preceding = text.slice(Math.max(0, start - 55), start);
+  const following = text.slice(end, end + 75);
+  const foreign = foreignQualifier.exec(preceding);
+  const canadian = federalQualifier.exec(preceding);
+  const provincial = provincialQualifier.exec(preceding);
+  const qualifier = foreign ?? canadian ?? provincial;
+  const explicit = groups?.bc || provincial ? "CA-BC" : canadian ? "CA" : undefined;
+  const competingForm = alternativeForm.exec(following);
+  const sectionRef = groups?.before ?? groups?.after ?? competingForm?.groups?.provision;
+  const context = explicit ?? jurisdiction;
+  const matchStart = start - (qualifier?.[0].length ?? 0);
+  const matchEnd = end + (competingForm?.[0].length ?? 0);
+  const fullCitation = text.slice(matchStart, matchEnd);
+  const incompatible = foreign || explicit && explicit !== source.jurisdiction;
+  const contextualMatch = source.jurisdiction === "CA" ? context === "CA" || context === "CA-BC" : context === "CA-BC";
+  const unresolved = incompatible || (!groups?.official && (competingForm ||
+    !explicit && (context === "US" || context === "other") ||
+    source.needsContext && !contextualMatch));
+  if (unresolved) {
+    return { start: matchStart, end: matchEnd, text: fullCitation, reference: {
+      sourceId: `unresolved.${source.id}`,
+      instrument: source.title,
+      ...(sectionRef ? { provision: sectionRef } : {}),
+      fullCitation,
+    } };
   }
-  const section = provision?.match(/\d+(?:\.\d+)*[a-z]?/i)?.[0];
+  const section = sectionRef?.match(/\d+(?:\.\d+)*[a-z]?/i)?.[0];
   const publisherUrl =
     source.jurisdiction === "CA-BC" && section
       ? bcLawsSectionUrl(source.url, section)
       : source.url;
-  return {
+  return { start: matchStart, end: matchEnd, text: fullCitation, reference: {
     sourceId: source.id,
     instrument: source.title,
     jurisdiction: source.jurisdiction,
-    ...(provision ? { provision } : {}),
+    ...(sectionRef ? { provision: sectionRef } : {}),
     publisherUrl,
-    fullCitation: match[0],
-  };
+    fullCitation,
+  } };
 }
 
 function citationMatch(
@@ -341,13 +367,12 @@ export function detectCitations(
 
   for (const { instrument, pattern } of instrumentPatterns) {
     for (const match of text.matchAll(pattern)) {
-      const reference = catalogReference(
+      matches.push(catalogReference(
         match,
         instrument,
         options.jurisdiction,
         text,
-      );
-      if (reference) matches.push(citationMatch(match, reference));
+      ));
     }
   }
 
