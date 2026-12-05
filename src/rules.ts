@@ -1,4 +1,6 @@
 import type { CitationReference } from './citations.js'
+export { decodeFindingsReport, encodeFindingsReport, FINDINGS_REPORT_FORMAT, MAX_FINDINGS_REPORT_BYTES } from './findings-report.js'
+export type { FindingsReport, FindingsReportEntry } from './findings-report.js'
 
 export type RuleFindingStatus =
   | 'reference'

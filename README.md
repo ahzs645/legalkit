@@ -33,3 +33,16 @@ Select a highlighted clause to open its playbook rule. Each category can have an
 ## Verify both apps
 
 The contract tool is at `/app/agreements/review` in Societyer (with `/demo` prefixed in its demo) and `/dev/contract-review` in PGMaps. With the apps running, set `LEGALKIT_SOCIETYER_URL` and `LEGALKIT_PGMAPS_URL` to their full review URLs, then run `npm run test:browser` from this package. Use `npx playwright install chromium` or set `LEGALKIT_CHROMIUM` to an installed Chromium executable. The test uses fabricated contracts, checks the review export, and inspects the downloaded Word packages for comments and tracked edits.
+
+## What travels between systems
+
+| Format | Producers | Readers and purpose |
+| --- | --- | --- |
+| `legalkit-contract-project/v1` | Contract review in either app | Both contract routes reopen the two revisions, notes, playbook and evidence after the original DOCX files are reattached and verified. |
+| `legalkit-contract-review/v1` | Contract review in either app | Both contract routes can import this one-document report and restore matching annotations. |
+| `legalkit-findings/v1` | Societyer Compliance Obligations, PGMaps legal review and rules workbench, and contract review | Open **View findings report** in either contract route. The file is a read-only snapshot of citations, rule identity, evidence and traces plus context such as a nominal filing date or a forestry case. |
+| Native PGMaps review, facts, assessment and rule packs | PGMaps | PGMaps uses these files for editable map cases and reproducible evaluations. The original pack, date and facts remain available for replay. |
+| Societyer rule packs and workspace data | Societyer | Societyer uses these for organization context, scheduled obligations and workflow decisions. |
+| Annotated DOCX and tracked-change DOCX | Contract review in either app | Open in a Word-compatible editor to inspect comments or accept and reject revisions. The review project keeps the application's review state. |
+
+The findings report exchanges results. It keeps each system's context and leaves editing and re-evaluation to its native formats. The browser test transfers contract state in both directions and opens findings from the actual Societyer and PGMaps legal workflows in the other app. `encodeFindingsReport` and `decodeFindingsReport` are available from `@ahzs645/legalkit/rules` for consumers that need the validated JSON format.

@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Ch
 
 import { CONTRACT_JURISDICTIONS, safePublisherUrl, type ContractJurisdiction } from './citations.js'
 import { ClausePlaybook } from './clause-playbook-react.js'
+import { FindingsReportReader } from './findings-react.js'
+import { encodeFindingsReport, FINDINGS_REPORT_FORMAT } from './findings-report.js'
 import { clauseFinding, STARTER_CLAUSE_RULES, type ClauseRule } from './documents/playbook.js'
 import {
   acceptsProjectDocument, decodeReviewProject, MAX_PROJECT_BYTES,
@@ -400,6 +402,24 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
     downloadFile(new Blob([JSON.stringify(review, null, 2)], { type: 'application/json' }), `${fileStem(current.file.name)}-review.json`)
   }
 
+  function exportFindings() {
+    if (!current || !result) return
+    const entries = result.paragraphs.flatMap(({ id, annotations: matches }) => matches.flatMap((match) => {
+      const rule = rules.find(({ categoryId }) => categoryId === match.categoryId)
+      if (!rule) return []
+      return [{ id: match.id, subject: current.file.name, details: [
+        { label: 'Paragraph', value: id }, { label: 'Matched text', value: match.text },
+      ], finding: clauseFinding(rule, currentRecords?.[match.id]?.answer) }]
+    }))
+    try {
+      const text = encodeFindingsReport({ format: FINDINGS_REPORT_FORMAT, producer: 'contract-review', title: `Clause findings for ${current.file.name}`, entries })
+      downloadFile(new Blob([text], { type: 'application/json' }), `${fileStem(current.file.name)}.findings.json`)
+      setProjectError('')
+    } catch (error) {
+      setProjectError(messageFrom(error))
+    }
+  }
+
   function exportRedline() {
     if (!original || !amendment || !redlineWasmBasePath) return
     void exportWord('redline', `${fileStem(amendment.file.name)}-redline.docx`, () =>
@@ -473,6 +493,7 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
       </div>
       {projectMessage && <p className="lkcr-total" role="status">{projectMessage}</p>}
       {projectError && <p className="lkcr-error" role="alert">{projectError}</p>}
+      <FindingsReportReader />
 
       <div className="lkcr-uploads">
         <div className="lkcr-upload">
@@ -511,6 +532,9 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
               ) : result && (
                 <>
                   <button className="lkcr-action" type="button" disabled={loading[view]} onClick={exportReview}>Download review</button>
+                  {annotations.some((match) => rules.some(({ categoryId }) => categoryId === match.categoryId)) && (
+                    <button className="lkcr-action" type="button" disabled={loading[view]} onClick={exportFindings}>Download clause findings</button>
+                  )}
                   {redlineWasmBasePath && nativeComments.length > 0 && (
                     <button className="lkcr-action" type="button" disabled={Boolean(wordExport) || loading[view] || nativeComments.length > MAX_WORD_REVIEW_COMMENTS} onClick={exportAnnotated}>
                       {wordExport === 'annotated' ? 'Building annotated Word…' : 'Download annotated Word'}
