@@ -27,3 +27,8 @@ export {
   MAX_WORD_REVIEW_COMMENTS,
 } from "./documents/comments.js";
 export type { WordReviewComment } from "./documents/comments.js";
+export {
+  SAMPLE_AMENDMENT_NAME,
+  SAMPLE_ORIGINAL_NAME,
+  sampleContractFiles,
+} from "./documents/sample.js";

@@ -1,9 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { safePublisherUrl } from './citations.js'
+import { nativeSelect, type ContractSelectRenderer } from './contract-select.js'
 import { clauseFinding, readClauseRule, sameClauseRule, type ClauseAnswer, type ClauseRule } from './documents/playbook.js'
 
-export function ClausePlaybook({ categoryId, rule, answer, onSaveRule, onAnswer }: {
+const ANSWER_OPTIONS = [
+  { value: '', label: 'Unanswered' },
+  { value: 'true', label: 'Verified' },
+  { value: 'false', label: 'Needs follow-up' },
+] as const
+
+export function ClausePlaybook({ categoryId, rule, answer, onSaveRule, onAnswer, renderSelect = nativeSelect }: {
   categoryId: string
+  renderSelect?: ContractSelectRenderer
   rule?: ClauseRule
   answer?: ClauseAnswer
   onSaveRule: (rule: ClauseRule) => void
@@ -56,13 +64,11 @@ export function ClausePlaybook({ categoryId, rule, answer, onSaveRule, onAnswer 
               <p className="lkcr-total">Version {rule.version} · {source ? <a href={source} target="_blank" rel="noreferrer">{rule.sourceTitle}</a> : rule.sourceTitle}</p>
               <label>
                 {rule.evidenceQuestion}
-                <select value={answerMatches ? String(answer.value) : ''} onChange={(event) => {
-                  onAnswer(event.target.value ? { rule, value: event.target.value === 'true' } : undefined)
-                }}>
-                  <option value="">Unanswered</option>
-                  <option value="true">Verified</option>
-                  <option value="false">Needs follow-up</option>
-                </select>
+                {renderSelect({
+                  value: answerMatches ? String(answer.value) : '',
+                  options: ANSWER_OPTIONS,
+                  onChange: (value) => onAnswer(value ? { rule, value: value === 'true' } : undefined),
+                })}
               </label>
               <p className="lkcr-total" role="status">{finding.status === 'missing_evidence' ? 'Evidence needed' : finding.status === 'review_required' ? 'Follow-up needed' : 'Evidence recorded'}</p>
               {answer && !answerMatches && <p className="lkcr-total">The saved answer belongs to version {answer.rule.version}. Review the current question.</p>}

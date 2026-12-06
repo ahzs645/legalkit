@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 
 import { CONTRACT_JURISDICTIONS, safePublisherUrl, type ContractJurisdiction } from './citations.js'
 import { ClausePlaybook } from './clause-playbook-react.js'
+import { nativeSelect, type ContractSelectRenderer } from './contract-select.js'
 import { downloadFile } from './download.js'
 import { FindingsReportReader } from './findings-react.js'
 import { encodeFindingsReport, FINDINGS_REPORT_FORMAT } from './findings-report.js'
@@ -18,6 +19,7 @@ import {
   MAX_WORD_REVIEW_COMMENTS,
   parseDocx,
   reviewContract,
+  sampleContractFiles,
   type ReviewAnnotation,
   type ReviewDocument,
   type WordReviewComment,
@@ -33,17 +35,30 @@ type DocumentScan = (
 type ReviewedParagraph = ReturnType<typeof reviewContract>['paragraphs'][number]
 type ParagraphSlice = { start: number; end: number; annotations: ReviewAnnotation[] }
 
+export type { ContractSelectOption, ContractSelectProps, ContractSelectRenderer } from './contract-select.js'
+
 export interface ContractReviewProps {
   className?: string
   theme?: 'light' | 'dark' | 'system'
   redlineWasmBasePath?: string
   showHeading?: boolean
+  /**
+   * Draws each dropdown (the document jurisdiction, a clause's evidence answer) with the host's
+   * own select. It returns only the control: the review keeps the wrapping label that names it.
+   * Without it the review draws a native `<select>`.
+   */
+  renderSelect?: ContractSelectRenderer
+  /** Offers *Load sample contract*: a fabricated agreement and its amendment, built in the browser. */
+  sample?: boolean
+  /** Extra controls at the end of the project toolbar, such as a host's own sample picker. */
+  toolbarExtra?: ReactNode
 }
 
 const EMPTY_ENTRY: ReviewEntry = { note: '', reviewed: false }
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const CATEGORY_LABELS = new Map(DEFAULT_CONTRACT_DICTIONARY.categories.map(({ id, label }) => [id, label]))
 const GROUPS = [...DEFAULT_CONTRACT_DICTIONARY.categories, { id: 'citation', label: 'Citations' }]
+const JURISDICTION_OPTIONS = CONTRACT_JURISDICTIONS.map(({ id, label }) => ({ value: id, label }))
 
 function paragraphSlices({ text, annotations }: ReviewedParagraph): ParagraphSlice[] {
   const starts = new Map<number, ReviewAnnotation[]>()
@@ -134,7 +149,9 @@ const TextParagraph = memo(function TextParagraph({ paragraph, active, onSelect 
   )
 })
 
-export function ContractReview({ className, theme = 'system', redlineWasmBasePath, showHeading = true }: ContractReviewProps) {
+export function ContractReview({
+  className, theme = 'system', redlineWasmBasePath, showHeading = true, renderSelect = nativeSelect, sample = false, toolbarExtra,
+}: ContractReviewProps) {
   const uid = useId()
   const [original, setOriginal] = useState<LoadedDocument>()
   const [amendment, setAmendment] = useState<LoadedDocument>()
@@ -344,6 +361,39 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
     dirty.current = false
   }
 
+  async function loadSample() {
+    if ((original || amendment || dirty.current) &&
+        !window.confirm('Replace this review with the sample contract? Cancel to save a review project first.')) return
+    const files = sampleContractFiles()
+    generation.current.project++
+    const requests = { original: ++generation.current.original, amendment: ++generation.current.amendment }
+    const current = () => generation.current.original === requests.original && generation.current.amendment === requests.amendment
+    generation.current.word++
+    setLoading({ original: true, amendment: true })
+    setErrors({})
+    try {
+      const [first, second] = await Promise.all([parseDocx(files.original), parseDocx(files.amendment)])
+      if (!current()) return
+      setWordExport(undefined)
+      setWordError(undefined)
+      setExpected(undefined)
+      setRecords({})
+      setSelection(undefined)
+      setOriginal({ file: files.original, document: first })
+      setAmendment({ file: files.amendment, document: second })
+      setView('original')
+      // The sample is a British Columbia agreement, so its citations resolve to the province's statutes.
+      setJurisdiction('CA-BC')
+      dirty.current = false
+      setProjectError('')
+      setProjectMessage('Sample contract loaded: a fabricated agreement and its amendment. Choose Compare to see what changed.')
+    } catch (error) {
+      if (current()) setErrors({ original: messageFrom(error) })
+    } finally {
+      if (current()) setLoading({})
+    }
+  }
+
   async function openProject(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
@@ -458,24 +508,32 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
             Open review project
             <input type="file" accept=".json,application/json" onChange={(event) => void openProject(event)} />
           </label>
+          {sample && (
+            <button className="lkcr-action" type="button" disabled={loading.original || loading.amendment} onClick={() => void loadSample()}>
+              Load sample contract
+            </button>
+          )}
           {(original || expected) && (
             <>
               <button className="lkcr-action" type="button" onClick={saveProject}>Save review project</button>
               <button className="lkcr-action" type="button" onClick={startNewReview}>Start new review</button>
             </>
           )}
+          {toolbarExtra}
         </div>
         <label className="lkcr-jurisdiction">
           Document jurisdiction
-          <select value={jurisdiction} onChange={(event) => {
-            const region = CONTRACT_JURISDICTIONS.find(({ id }) => id === event.target.value)
-            if (region && region.id !== jurisdiction) {
-              dirty.current = Boolean(original || expected) || dirty.current
-              setJurisdiction(region.id)
-            }
-          }}>
-            {CONTRACT_JURISDICTIONS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-          </select>
+          {renderSelect({
+            value: jurisdiction,
+            options: JURISDICTION_OPTIONS,
+            onChange: (value) => {
+              const region = CONTRACT_JURISDICTIONS.find(({ id }) => id === value)
+              if (region && region.id !== jurisdiction) {
+                dirty.current = Boolean(original || expected) || dirty.current
+                setJurisdiction(region.id)
+              }
+            },
+          })}
         </label>
       </div>
       {projectMessage && <p className="lkcr-total" role="status">{projectMessage}</p>}
@@ -598,6 +656,7 @@ export function ContractReview({ className, theme = 'system', redlineWasmBasePat
                       : <p className="lkcr-total">Source link unavailable</p>)}
                     {active.kind === 'match' && <ClausePlaybook
                       key={active.categoryId}
+                      renderSelect={renderSelect}
                       categoryId={active.categoryId}
                       rule={activeRule}
                       answer={activeEntry.answer}
