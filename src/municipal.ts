@@ -1,0 +1,83 @@
+import { safePublisherUrl } from './citations.js'
+import { createRuleFinding, FINDINGS_REPORT_FORMAT, type FindingsReport, type RuleFindingStatus } from './rules.js'
+
+const statusMap = {
+  info: 'reference',
+  within: 'reference',
+  outside: 'review_required',
+  conflict: 'review_required',
+  missing: 'missing_evidence',
+  review: 'review_required',
+  inactive: 'condition_not_triggered',
+  unavailable: 'outside_scope',
+} as const satisfies Record<string, RuleFindingStatus>
+
+/** Only public source metadata and the screening results are needed to build an exchange report. */
+export interface MunicipalScreen {
+  project: { date: string }
+  observation: { observed: string; catalogue: string; documents: Readonly<Record<string, string>> }
+  sources: Readonly<Record<string, { url: string; sha256: string }>>
+  findings: readonly {
+    id: string
+    status: keyof typeof statusMap
+    title: string
+    detail: string
+    bylaw: string
+    clause: string
+    page: number
+  }[]
+}
+
+function isDay(value: string): boolean {
+  const day = Date.parse(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(day) && new Date(day).toISOString().slice(0, 10) === value
+}
+
+/** Map a freshly evaluated PGMaps screen to the existing read-only exchange format.
+ * An observed PDF date makes no assertion about commencement or certified currency. */
+export function municipalFindingsReport(screen: MunicipalScreen, jurisdiction: string): FindingsReport {
+  const { observation, project } = screen
+  const sha = /^[0-9a-f]{64}$/
+  if (!jurisdiction.trim() || !isDay(project.date) || !isDay(observation.observed) || !sha.test(observation.catalogue))
+    throw Error('Invalid municipal jurisdiction, date or catalogue identity.')
+  const seen = new Set<string>()
+  return {
+    format: FINDINGS_REPORT_FORMAT,
+    producer: 'pgmaps',
+    title: jurisdiction + ' municipal screening · ' + project.date,
+    issues: [{ subject: jurisdiction, message: 'Advisory findings only. Verify effective dates, exceptions and approvals with the municipality.' }],
+    entries: screen.findings.map(item => {
+      const source = screen.sources[item.bylaw]
+      const url = safePublisherUrl(source?.url)
+      if (!source || !url?.startsWith('https://') || !sha.test(source.sha256) ||
+          observation.documents[item.bylaw] !== source.sha256 || !Number.isSafeInteger(item.page) || item.page < 1)
+        throw Error('Municipal source reference does not match the observed edition.')
+      if (!item.id.trim() || seen.has(item.id) || !Object.hasOwn(statusMap, item.status))
+        throw Error('Invalid or duplicate municipal finding.')
+      seen.add(item.id)
+      const status = item.status === 'unavailable' && item.id === 'edition'
+        ? 'outside_source_window' : statusMap[item.status]
+      if (project.date !== observation.observed && item.status !== 'unavailable')
+        throw Error('Municipal findings cannot apply an observed edition to another date.')
+      const instrument = 'Bylaw ' + item.bylaw
+      return {
+        id: item.id,
+        details: [
+          { label: 'Screening result', value: item.status },
+          { label: 'Source observed', value: observation.observed },
+          { label: 'PDF SHA-256', value: source.sha256 },
+        ],
+        finding: createRuleFinding({
+          ruleId: item.id, jurisdiction, assessmentDate: project.date, status,
+          packId: 'pgmaps-municipal-1', packVersion: observation.catalogue,
+          title: item.title, summary: item.detail,
+          citations: [{
+            sourceId: source.sha256, jurisdiction, instrument, provision: item.clause,
+            label: instrument + ' · ' + item.clause + ' · PDF p. ' + item.page,
+            publisherUrl: url.split('#')[0] + '#page=' + item.page,
+          }],
+        }),
+      }
+    }),
+  }
+}

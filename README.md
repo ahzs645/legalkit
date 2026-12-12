@@ -7,6 +7,7 @@ LegalKit is the shared TypeScript package for source-backed citations, rule find
 | `@ahzs645/legalkit/citations` | Citation references, publisher links and citation detection |
 | `@ahzs645/legalkit/citation-react` | Shared citation details for each application's source preview |
 | `@ahzs645/legalkit/rules` | Versioned findings with sources, evidence and evaluator traces |
+| `@ahzs645/legalkit/municipal` | Dated PGMaps municipal screens as read-only findings with cited PDF pages and hashes |
 | `@ahzs645/legalkit/predicates` | Three-valued predicate evaluation extracted from PGMaps |
 | `@ahzs645/legalkit/site-evidence` | Versioned GIS and board evidence, validation, and the two-question pilot evaluator |
 | `@ahzs645/legalkit/site-evidence-react` | Browser-local review of GIS and board evidence files |
@@ -34,6 +35,12 @@ The comparison aligns visible, unique clause numbers and unchanged text. Uncerta
 The versioned dictionary and citation detector run offline. Use **Document jurisdiction** to resolve supported shorthand. Explicit foreign qualifiers and ambiguous matches stay unresolved. Explicit FAR references and supported Canadian legislation can link to publisher pages. Recognized Canadian neutral case citations are shown as unresolved because the browser review has no connected case-law provider.
 
 Select a highlighted clause to open its playbook rule. Each category can have an editable instruction, evidence question, and source. Saving a change creates a new rule version. Earlier answers retain their original rule version and the current question asks for fresh evidence. Reports use the shared LegalKit finding format.
+
+## Municipal screening reports
+
+Use `municipalFindingsReport(screen, jurisdiction)` with the output of the PGMaps evaluator. Pass its result to `encodeFindingsReport` from `@ahzs645/legalkit/rules`. The existing findings reader accepts these reports. A comparison inside a baseline is a reference, and a discrepancy requires review. The report keeps the original screening status, cited page, observed date and PDF digest. The observation date cannot establish legal currency.
+
+The adapter selects finding text and source fields. It omits the dedicated address, parcel identifier, geometry and project notes. Review finding text for site details before sharing. Keep editable project files private.
 
 ## Verify both apps
 

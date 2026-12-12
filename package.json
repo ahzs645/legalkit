@@ -18,6 +18,10 @@
       "types": "./dist/rules.d.ts",
       "import": "./dist/rules.js"
     },
+    "./municipal": {
+      "types": "./dist/municipal.d.ts",
+      "import": "./dist/municipal.js"
+    },
     "./predicates": {
       "types": "./dist/predicates.d.ts",
       "import": "./dist/predicates.js"
