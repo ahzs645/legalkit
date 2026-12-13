@@ -14,6 +14,10 @@ const statusMap = {
 
 /** Only public source metadata and the screening results are needed to build an exchange report. */
 export interface MunicipalScreen {
+  format?: string
+  current?: boolean
+  engineRevision?: string
+  evidence?: { capturedAt?: string }
   project: { date: string }
   observation: { observed: string; catalogue: string; documents: Readonly<Record<string, string>> }
   sources: Readonly<Record<string, { url: string; sha256: string }>>
@@ -40,6 +44,14 @@ export function municipalFindingsReport(screen: MunicipalScreen, jurisdiction: s
   const sha = /^[0-9a-f]{64}$/
   if (!jurisdiction.trim() || !isDay(project.date) || !isDay(observation.observed) || !sha.test(observation.catalogue))
     throw Error('Invalid municipal jurisdiction, date or catalogue identity.')
+  const versioned = screen.format === 'pgmaps-municipal-2'
+  if (versioned && (!screen.engineRevision || !sha.test(screen.engineRevision) || typeof screen.current !== 'boolean'))
+    throw Error('Missing municipal engine revision or scope.')
+  const captured = screen.evidence?.capturedAt
+  if (captured !== undefined && (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(captured) || !Number.isFinite(Date.parse(captured))))
+    throw Error('Invalid map capture date.')
+  if (screen.current === false && screen.findings.some(f => f.status !== 'unavailable'))
+    throw Error('Unsupported reviews can only contain scope findings.')
   const seen = new Set<string>()
   return {
     format: FINDINGS_REPORT_FORMAT,
@@ -65,11 +77,16 @@ export function municipalFindingsReport(screen: MunicipalScreen, jurisdiction: s
         details: [
           { label: 'Screening result', value: item.status },
           { label: 'Source observed', value: observation.observed },
+          ...(versioned ? [
+            { label: 'Catalogue SHA-256', value: observation.catalogue },
+            { label: 'Map capture (UTC)', value: captured ?? 'Unavailable' },
+          ] : []),
           { label: 'PDF SHA-256', value: source.sha256 },
         ],
         finding: createRuleFinding({
           ruleId: item.id, jurisdiction, assessmentDate: project.date, status,
-          packId: 'pgmaps-municipal-1', packVersion: observation.catalogue,
+          packId: versioned ? 'pgmaps-municipal-2' : 'pgmaps-municipal-1',
+          packVersion: versioned ? screen.engineRevision! : observation.catalogue,
           title: item.title, summary: item.detail,
           citations: [{
             sourceId: source.sha256, jurisdiction, instrument, provision: item.clause,

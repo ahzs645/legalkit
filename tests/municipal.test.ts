@@ -32,6 +32,16 @@ describe('municipal findings exchange', () => {
     const entries = report({ ...old, findings: [{ ...old.findings[0]!, id: 'edition', status: 'unavailable' }] }).entries
     expect(entries[0]?.finding.status).toBe('outside_source_window')
   })
+  it('separates engine, catalogue and map dates and rejects unscoped comparisons', () => {
+    const input = { ...example(), format: 'pgmaps-municipal-2', engineRevision: 'c'.repeat(64), current: true, evidence: { capturedAt: '2026-12-12T03:00:00.000Z' } }
+    const entry = decodeFindingsReport(encodeFindingsReport(report(input))).entries[0]!
+    expect(entry.finding.packVersion).toBe(input.engineRevision)
+    expect(entry.details).toContainEqual({ label: 'Catalogue SHA-256', value: input.observation.catalogue })
+    expect(entry.details).toContainEqual({ label: 'Map capture (UTC)', value: input.evidence.capturedAt })
+    expect(() => report({ ...input, current: false })).toThrow()
+    expect(() => report({ ...input, engineRevision: 'wrong' })).toThrow()
+    expect(() => report({ ...input, evidence: { capturedAt: 'not a date' } })).toThrow()
+  })
   it('rejects a swapped source, unsafe citation or duplicate finding', () => {
     const input = example()
     for (const source of [{ url: 'https://example.org/file', sha256: 'c'.repeat(64) }, { url: 'javascript:void(0)', sha256 }])

@@ -69,3 +69,7 @@ The findings report exchanges results. It keeps each system's context and leaves
 The exported evidence files are supplied snapshots. Use their source references to check the records under the source system's permissions. A mapped intersection is a screening result, and an association attested in the pilot identifies the reviewer's link from the decision to the current site. The shared findings export preserves these distinctions.
 
 To verify the pilot locally, run PGMaps and run Societyer's Vite development server with `VITE_RUNTIME_MODE=local-indexeddb`. Set `LEGALKIT_PGMAPS_URL` and `LEGALKIT_SOCIETYER_URL` to the local origins and run `npm run test:site-evidence:browser`. The Societyer test creates synthetic board records in an isolated browser store on loopback. The manual **Cross-app site evidence pilot** GitHub workflow takes the two host refs, checks their LegalKit submodule pins, builds the apps, and runs the same browser flow. Set `LEGALKIT_CHECKOUT_TOKEN` as a read-only Actions secret if a required submodule or ref needs it.
+
+### Municipal review provenance
+
+A PGMaps v2 export identifies the evaluator and rule data by SHA-256 in the pack version. The catalogue digest, observed source date and optional UTC map capture time are separate. An unsupported date can carry a scope notice only. Version 1 exports retain catalogue-based identification. These are advisory findings. Use the original PGMaps review with the matching pg-law revision to recalculate.
