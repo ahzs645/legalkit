@@ -42,6 +42,17 @@ describe('municipal findings exchange', () => {
     expect(() => report({ ...input, engineRevision: 'wrong' })).toThrow()
     expect(() => report({ ...input, evidence: { capturedAt: 'not a date' } })).toThrow()
   })
+  it('keeps zone alternatives conditional and refuses a fabricated verification', () => {
+    const input = example()
+    const item = { ...input.findings[0]!, status: 'review' as const, evidenceLevel: 'unresolved' as const, conditionalStatus: 'within' as const }
+    const entry = decodeFindingsReport(encodeFindingsReport(report({ ...input, findings: [item] }))).entries[0]!
+    expect(entry.finding.status).toBe('review_required')
+    expect(entry.details).toContainEqual({ label: 'Only if the zone applies', value: 'within' })
+    expect(entry.details).toContainEqual({ label: 'Evidence level', value: 'unresolved' })
+    expect(() => report({ ...input, findings: [{ ...item, status: 'within' }] })).toThrow()
+    expect(() => report({ ...input, findings: [{ ...item, evidenceLevel: 'verified' as never }] })).toThrow()
+    expect(() => report({ ...input, findings: [{ ...item, conditionalStatus: undefined, evidenceLevel: 'provisional' }] })).toThrow()
+  })
   it('rejects a swapped source, unsafe citation or duplicate finding', () => {
     const input = example()
     for (const source of [{ url: 'https://example.org/file', sha256: 'c'.repeat(64) }, { url: 'javascript:void(0)', sha256 }])

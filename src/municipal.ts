@@ -24,6 +24,8 @@ export interface MunicipalScreen {
   findings: readonly {
     id: string
     status: keyof typeof statusMap
+    evidenceLevel?: 'provisional' | 'unresolved'
+    conditionalStatus?: 'within' | 'outside' | 'inactive'
     title: string
     detail: string
     bylaw: string
@@ -66,6 +68,15 @@ export function municipalFindingsReport(screen: MunicipalScreen, jurisdiction: s
         throw Error('Municipal source reference does not match the observed edition.')
       if (!item.id.trim() || seen.has(item.id) || !Object.hasOwn(statusMap, item.status))
         throw Error('Invalid or duplicate municipal finding.')
+      // Never let a hypothetical comparison masquerade as the screening result.
+      if (item.evidenceLevel !== undefined && item.evidenceLevel !== 'provisional' && item.evidenceLevel !== 'unresolved')
+        throw Error('Invalid municipal evidence level.')
+      if (item.conditionalStatus !== undefined && (
+        item.status !== 'review' || item.evidenceLevel !== 'unresolved' ||
+        !['within', 'outside', 'inactive'].includes(item.conditionalStatus)
+      )) throw Error('A conditional comparison requires unresolved review.')
+      if (item.evidenceLevel === 'provisional' && ['conflict','missing','unavailable','review'].includes(item.status))
+        throw Error('Unresolved municipal findings must retain their hold.')
       seen.add(item.id)
       const status = item.status === 'unavailable' && item.id === 'edition'
         ? 'outside_source_window' : statusMap[item.status]
@@ -76,6 +87,8 @@ export function municipalFindingsReport(screen: MunicipalScreen, jurisdiction: s
         id: item.id,
         details: [
           { label: 'Screening result', value: item.status },
+          ...(item.evidenceLevel ? [{ label: 'Evidence level', value: item.evidenceLevel }] : []),
+          ...(item.conditionalStatus ? [{ label: 'Only if the zone applies', value: item.conditionalStatus }] : []),
           { label: 'Source observed', value: observation.observed },
           ...(versioned ? [
             { label: 'Catalogue SHA-256', value: observation.catalogue },
